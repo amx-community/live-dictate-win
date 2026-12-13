@@ -149,14 +149,15 @@ after a sentence, 150 ms after a cut and 900 ms after a paragraph.
 
 ```
 live-dictate-win.exe asr <audio file> [--speakers] [--model v4|multilingual] [--language L|auto] [--raw]
-                     [--words] [--plain] [--no-replacements] [-o FILE] [--repeat N] [--threads N] [--impl X] [-v]
+                     [--words] [--turns] [--plain] [--no-replacements] [-o FILE] [--repeat N] [--threads N] [--impl X] [-v]
 live-dictate-win.exe say <in.txt> <out.wav> [--voice female|male] [--threads N] [--amx] [--conv1d X] [-v]
 live-dictate-win.exe download [asr|multilingual|speakers|tts|all]
 live-dictate-win.exe --help | --version
 ```
 
 - `asr` reads any audio file Windows decodes and prints `[mm:ss.s - mm:ss.s] text` lines on stdout (with
-  `--speakers`: `[mm:ss] A: text` replicas; `--plain`: the text only; `--words`: word times and confidences)
+  `--speakers`: `[mm:ss] A: text` replicas; `--plain`: the text only; `--words`: word times and confidences;
+  `--turns` with `--speakers`: the diarizer's raw turns, start and end sample at 16 kHz, voice, confidence)
   and the timings on stderr:
   `audio 600.00 s (16000 Hz, 1 ch) | decode 0.043 s | load 0.195 s | recognize 4.33 s (x139 real time) | speakers 8.858 s, 6 voices | GigaAM-v4, e2e, 16 threads | peak memory 0.77 GB (commit 3.45 GB)`.
   The model, speech language, output and replacements default to the app's settings. `-o FILE` writes UTF-8

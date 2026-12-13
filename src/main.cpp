@@ -19,6 +19,8 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -42,6 +44,7 @@ const char * kUsage =
     "  --language L       Multilingual-v2's hint: auto, ru-en, ru, en, de, ... (default: the app's)\n"
     "  --raw              the raw head (no punctuation or capitals; default: the app's Output setting)\n"
     "  --words            add the word lines (time, word, confidence)\n"
+    "  --turns            with --speakers: add the diarizer's turns (start and end sample at 16 kHz, voice, confidence)\n"
     "  --plain            the text only, without times\n"
     "  --no-replacements  as recognized (default: the built-in IT replacement table is applied)\n"
     "  -o FILE            write the text to FILE (UTF-8) instead of stdout\n"
@@ -65,7 +68,7 @@ struct Args {
     std::string voice = "female";
     bool verbose = false;
     bool no_download = false;
-    bool speakers = false, words = false, plain = false, no_replacements = false, raw = false;
+    bool speakers = false, words = false, turns = false, plain = false, no_replacements = false, raw = false;
     std::string model, language, output;
     bool language_set = false;
     std::string bad;
@@ -102,6 +105,8 @@ Args parse(const std::vector<std::string> & a, size_t from) {
             r.speakers = true;
         } else if (s == "--words") {
             r.words = true;
+        } else if (s == "--turns") {
+            r.turns = true;
         } else if (s == "--plain") {
             r.plain = true;
         } else if (s == "--raw") {
@@ -229,10 +234,10 @@ int cmd_asr(const Args & a) {
     std::string text = a.plain ? shown.text : shown.timestamped();
     double diar_s = 0;
     int voices = 0, status = 0;
+    std::vector<SpeakerTurnRaw> raw;
     if (a.speakers) {
         const double d0 = now_seconds();
         auto diar = Diarizer::load(model_path(diarization_model().files[0]), a.opt, error);
-        std::vector<SpeakerTurnRaw> raw;
         if (!diar || !diar->diarize(audio.samples, raw, {}, error)) {
             // The transcript is still written.
             errf("speakers: %s\n", error.c_str());
@@ -251,6 +256,15 @@ int cmd_asr(const Args & a) {
     }
     if (!text.empty()) text += "\n";
     if (a.words) text += "\n" + word_lines(t);
+    if (a.turns && !raw.empty()) {
+        text += "\n";
+        for (const auto & x : raw) {
+            char line[128];
+            snprintf(line, sizeof(line), "%lld\t%lld\t%s\t%.6f\n", std::llround(x.start * 16000), std::llround(x.end * 16000),
+                     x.voice.c_str(), x.confidence);
+            text += line;
+        }
+    }
     if (!a.output.empty()) {
         // Through a temporary file: an existing FILE is replaced only by a complete text.
         const std::wstring target = widen(a.output), tmp = target + L".tmp";
