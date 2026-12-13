@@ -1,0 +1,147 @@
+name: release
+
+# Builds the portable x64 zip the same way as scripts\build.bat on a developer machine: clang-cl from the official
+# LLVM release (pinned version and SHA-256), audio.cpp at a pinned commit, AVX2 baseline with run-time ISA selection
+# (never -march=native: the runner's CPU is not the user's). On a v* tag the zip and its SHA-256 go to a Release.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AUDIOCPP_COMMIT: 74b1efb2b3edef6db6dfb0cade9a9f15513964e6 # amx-community/audio.cpp, branch win-amx
+  LLVM_VERSION: 22.1.8
+  LLVM_INSTALLER_SHA256: 16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c # LLVM-22.1.8-win64.exe
+  LDW_LLVM: C:\llvm
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^project(live_dictate_win VERSION \([0-9.]*\) .*/\1/p' CMakeLists.txt)
+          test -n "$version" || { echo "no version in CMakeLists.txt"; exit 1; }
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "tag $GITHUB_REF_NAME does not match project version $version"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch audio.cpp
+        shell: cmd
+        run: call scripts\fetch-audiocpp.bat
+
+      - name: Check the audio.cpp commit
+        shell: bash
+        run: |
+          head=$(git -C third_party/audio.cpp rev-parse HEAD)
+          echo "audio.cpp at $head"
+          test "$head" = "$AUDIOCPP_COMMIT" || { echo "expected $AUDIOCPP_COMMIT (scripts/fetch-audiocpp.bat pin)"; exit 1; }
+
+      - name: Install LLVM ${{ env.LLVM_VERSION }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = "$env:RUNNER_TEMP\LLVM-$env:LLVM_VERSION-win64.exe"
+          curl.exe -fsSL --retry 3 -o $exe "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VERSION/LLVM-$env:LLVM_VERSION-win64.exe"
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
+          if ($hash -ne $env:LLVM_INSTALLER_SHA256) { throw "LLVM installer SHA-256 $hash, expected $env:LLVM_INSTALLER_SHA256" }
+          $p = Start-Process -FilePath $exe -ArgumentList '/S', "/D=$env:LDW_LLVM" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "LLVM installer exit code $($p.ExitCode)" }
+          Remove-Item $exe
+          & "$env:LDW_LLVM\bin\clang-cl.exe" --version
+          if (-not (Test-Path "$env:LDW_LLVM\bin\libomp.dll")) { throw "libomp.dll not in $env:LDW_LLVM\bin" }
+
+      - name: Build
+        shell: cmd
+        run: call scripts\build.bat build
+
+      - name: Check the build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache=build/CMakeCache.txt
+          # optimized_v1 and its AMX tier must be compiled in (without compiler-rt builtins they silently are not).
+          for v in GGML_CPU_HAS_OPTIMIZED_V1 GGML_CPU_HAS_OPTIMIZED_V1_AMX; do
+            grep -q "^$v:INTERNAL=1$" "$cache" || { echo "$v is not 1"; exit 1; }
+          done
+          grep -q '^GGML_NATIVE:BOOL=OFF$' "$cache" || { echo "GGML_NATIVE is not OFF"; exit 1; }
+          grep -E '^(CMAKE_CXX_COMPILER|LDW_LIBOMP_DLL|GGML_AVX512|GGML_AVX2|GGML_NATIVE|ENGINE_ENABLE_NATIVE_CPU)[:=]' "$cache" || true
+          pkg="build/package/live-dictate-win-${{ steps.version.outputs.version }}-x64"
+          ls -l "$pkg"
+          # Only system DLLs and LLVM's libomp.dll: static CRT, no MSVC OpenMP runtime.
+          "$LDW_LLVM/bin/llvm-readobj.exe" --coff-imports "$pkg/live-dictate-win.exe" | sed -n 's/^ *Name: //p' | sort -u | tee imports.txt
+          if grep -iE 'vcruntime|msvcp|libomp140|api-ms-win-crt|ucrtbase' imports.txt; then echo "unexpected runtime DLL"; exit 1; fi
+          grep -qx 'libomp.dll' imports.txt
+          cmp "$pkg/libomp.dll" "$LDW_LLVM/bin/libomp.dll"
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe="build/package/live-dictate-win-${{ steps.version.outputs.version }}-x64/live-dictate-win.exe"
+          "$exe" --version | tee version.txt
+          grep -q "^live-dictate-win ${{ steps.version.outputs.version }}, audio.cpp " version.txt
+          "$exe" --help > help.txt
+          grep -q 'live-dictate-win.exe asr <file.wav>' help.txt
+
+      - name: SHA-256
+        shell: bash
+        run: |
+          cd build/package
+          zip="live-dictate-win-${{ steps.version.outputs.version }}-x64.zip"
+          printf '%s  %s\n' "$(sha256sum < "$zip" | cut -d' ' -f1)" "$zip" | tee "$zip.sha256"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-dictate-win-${{ steps.version.outputs.version }}-x64
+          path: |
+            build/package/live-dictate-win-${{ steps.version.outputs.version }}-x64.zip
+            build/package/live-dictate-win-${{ steps.version.outputs.version }}-x64.zip.sha256
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: live-dictate-win-${{ needs.build.outputs.version }}-x64
+          path: dist
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd dist
+          zip="live-dictate-win-$VERSION-x64.zip"
+          sha256sum -c "$zip.sha256"
+          sha=$(cut -d' ' -f1 "$zip.sha256")
+          cat > notes.md <<EOF
+          Portable x64 build for Windows 10/11 (any CPU with AVX2; AVX-512 and AMX are picked at run time). Unzip and run \`live-dictate-win.exe\`; keep \`libomp.dll\` next to it.
+
+          Built by GitHub Actions from this tag with clang-cl (LLVM $LLVM_VERSION) and audio.cpp [\`${AUDIOCPP_COMMIT:0:8}\`](https://github.com/amx-community/audio.cpp/commit/$AUDIOCPP_COMMIT) (branch \`win-amx\`).
+
+          SHA-256 of \`$zip\`: \`$sha\`
+          EOF
+          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Live Dictate for Windows $VERSION" --notes-file notes.md
