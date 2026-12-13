@@ -32,6 +32,18 @@ std::wstring crlf(const std::string & utf8) {
     return out;
 }
 
+// A folder under the user's profile as %LOCALAPPDATA%\..., as Windows writes it (shorter, and the same for everyone).
+std::wstring short_path(const std::wstring & path) {
+    wchar_t base[MAX_PATH] = L"";
+    const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return path;
+    const std::wstring b = base;
+    if (path.size() > b.size() && CompareStringOrdinal(path.c_str(), (int) b.size(), b.c_str(), (int) b.size(), TRUE) == CSTR_EQUAL &&
+        path[b.size()] == L'\\')
+        return L"%LOCALAPPDATA%" + path.substr(b.size());
+    return path;
+}
+
 std::wstring lower(std::wstring s) {
     if (!s.empty()) CharLowerBuffW(s.data(), (DWORD) s.size());
     return s;
@@ -235,7 +247,8 @@ protected:
         }
         TabCtrl_SetCurSel(ctl(ID_TAB), tab);
         page_ = create_page(hwnd, S(18), S(40), S(584), S(436));
-        SetWindowPos(page_, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        // Right after the tab control in the z-order, which is also the Tab order: tabs, the page's controls, Close.
+        SetWindowPos(page_, ctl(ID_TAB), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         button(T("close"), 512, 492, 100, ID_CLOSE);
         build_page();
     }
@@ -336,7 +349,7 @@ protected:
                 button(T("btn_cancel"), 116, 236, 110, ID_CANCEL_DL, p);
                 button(T("btn_use"), 232, 236, 110, ID_USE, p);
                 button(T("btn_delete"), 348, 236, 110, ID_DELETE, p);
-                label(TF("models_dir", {models_dir()}), 0, 278, 450, 50, p);
+                label(TF("models_dir", {short_path(models_dir())}), 0, 278, 450, 50, p);
                 button(T("btn_open_folder"), 460, 276, 110, ID_OPEN_MODELS, p);
                 label(T("models_note"), 0, 334, 570, 64, p);
                 break;
@@ -373,7 +386,7 @@ protected:
             }
             case kTabRecordings: {
                 checkbox(T("keep_label"), s.keep_recordings, 0, 8, 570, ID_KEEP, p);
-                label(TF("keep_note", {recordings_dir()}), 18, 32, 552, 96, p);
+                label(TF("keep_note", {short_path(recordings_dir())}), 18, 32, 552, 96, p);
                 button(T("btn_my_recordings"), 0, 136, 160, ID_OPEN_RECORDINGS, p);
                 button(T("btn_open_folder"), 166, 136, 130, ID_OPEN_REC_FOLDER, p);
                 button(T("btn_delete_all"), 302, 136, 200, ID_DELETE_ALL, p);
@@ -383,6 +396,9 @@ protected:
             default: break;
         }
         refresh();
+        // The page's controls are new: a focused one went with the old page.
+        HWND f = GetFocus();
+        if (!f || !IsChild(hwnd, f)) SetFocus(ctl(ID_TAB));
     }
 
     void fill_rules() {
@@ -1006,9 +1022,7 @@ public:
             if (r.diar_seconds > 0) s += L" · " + TF("file_done_speakers", {std::to_wstring(r.voices), seconds_text(r.diar_seconds)});
             if (!r.note.empty()) s += L" · " + widen(r.note);
             set_text(ID_STATUS, s);
-            HWND e = ctl(ID_RESULT);
-            SendMessageW(e, EM_SETLIMITTEXT, 0, 0);
-            SetWindowTextW(e, crlf(r.text).c_str());
+            SetWindowTextW(ctl(ID_RESULT), crlf(r.text).c_str());
         }
         refresh();
     }

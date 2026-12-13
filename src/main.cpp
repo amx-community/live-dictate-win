@@ -147,11 +147,14 @@ bool ensure_model(const ModelSpec & m, bool no_download) {
     return ok;
 }
 
-double peak_memory_gb() {
+// Peak working set (resident) and peak commit (private bytes the system had to back), GB.
+void peak_memory_gb(double & resident, double & commit) {
     PROCESS_MEMORY_COUNTERS pmc{};
     pmc.cb = sizeof(pmc);
-    if (!GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) return 0;
-    return pmc.PeakWorkingSetSize / 1e9;
+    resident = commit = 0;
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) return;
+    resident = pmc.PeakWorkingSetSize / 1e9;
+    commit = pmc.PeakPagefileUsage / 1e9;
 }
 
 std::string word_lines(const Transcript & t) {
@@ -268,8 +271,10 @@ int cmd_asr(const Args & a) {
          audio.source_rate, audio.source_channels, decode_s, load_s, med,
          a.repeat > 1 ? " median" : "", med > 0 ? audio_s / med : 0.0);
     if (a.speakers) errf(" | speakers %.3f s, %d voices", diar_s, voices);
-    errf(" | %s, %s, %d threads | peak memory %.2f GB\n", m->display, head.c_str(),
-         a.opt.threads > 0 ? a.opt.threads : default_threads(), peak_memory_gb());
+    double resident = 0, commit = 0;
+    peak_memory_gb(resident, commit);
+    errf(" | %s, %s, %d threads | peak memory %.2f GB (commit %.2f GB)\n", m->display, head.c_str(),
+         a.opt.threads > 0 ? a.opt.threads : default_threads(), resident, commit);
     return status;
 }
 

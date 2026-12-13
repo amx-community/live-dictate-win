@@ -3,11 +3,14 @@
 #include "util.h"
 
 #include <commdlg.h>
+#include <richedit.h>
 #include <shellapi.h>
 
 #include <algorithm>
 
 namespace ldw {
+
+constexpr UINT WM_MOVE_FOCUS_OFF = WM_APP + 95;  // see move_focus_off
 
 namespace {
 
@@ -110,7 +113,15 @@ bool Window::open(const wchar_t * cls, int client_w, int client_h, bool resizabl
     refresh();
     ShowWindow(hwnd, SW_SHOWNORMAL);
     SetForegroundWindow(hwnd);
+    focus_first();
     return true;
+}
+
+void Window::focus_first() {
+    if (!hwnd) return;
+    HWND f = GetFocus();
+    if (f && IsChild(hwnd, f) && IsWindowVisible(f) && IsWindowEnabled(f)) return;
+    if (HWND first = GetNextDlgTabItem(hwnd, nullptr, FALSE)) SetFocus(first);
 }
 
 void Window::close() {
@@ -135,6 +146,7 @@ void Window::rebuild() {
     refresh();
     SendMessageW(hwnd, WM_SETREDRAW, TRUE, 0);
     RedrawWindow(hwnd, nullptr, nullptr, RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN);
+    if (GetActiveWindow() == hwnd) focus_first();
 }
 
 LRESULT CALLBACK Window::proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
@@ -190,6 +202,25 @@ LRESULT Window::handle(UINT m, WPARAM wp, LPARAM lp) {
             rebuild();
             return 0;
         }
+        case WM_MOVE_FOCUS_OFF: {
+            HWND c = (HWND) wp, f = GetFocus();
+            if (IsWindow(c) && (f == c || !f) && GetActiveWindow() == hwnd && (!IsWindowEnabled(c) || !IsWindowVisible(c))) {
+                HWND next = GetNextDlgTabItem(hwnd, c, FALSE);
+                if (next && next != c) SetFocus(next);
+            }
+            return 0;
+        }
+        case WM_ACTIVATE:
+            // Keyboard focus is kept per window across activations, as in a dialog.
+            if (LOWORD(wp) == WA_INACTIVE) {
+                HWND f = GetFocus();
+                focus_ = f && IsChild(hwnd, f) ? f : nullptr;
+            } else if (focus_ && IsWindow(focus_) && IsChild(hwnd, focus_) && IsWindowVisible(focus_)) {
+                SetFocus(focus_);
+            } else {
+                focus_first();
+            }
+            return 0;
         case WM_CLOSE:
             DestroyWindow(hwnd);
             return 0;
@@ -234,8 +265,36 @@ HWND Window::combo(int x, int y, int w, int id, const std::vector<std::wstring> 
     return c;
 }
 
+// Multi-line edits ask the dialog manager for every key, Tab and Esc included: Tab would then never leave them and Esc
+// would not close the window. Tab moves on (Ctrl+Tab still types a tab), Esc closes.
+static LRESULT CALLBACK multiline_edit_proc(HWND h, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (m == WM_GETDLGCODE) {
+        LRESULT r = DefSubclassProc(h, m, wp, lp);
+        const MSG * msg = (const MSG *) lp;
+        if (msg && msg->message == WM_KEYDOWN &&
+            ((msg->wParam == VK_TAB && GetKeyState(VK_CONTROL) >= 0) || msg->wParam == VK_ESCAPE))
+            r &= ~(DLGC_WANTMESSAGE | DLGC_WANTALLKEYS);
+        return r & ~DLGC_WANTTAB;
+    }
+    return DefSubclassProc(h, m, wp, lp);
+}
+
 HWND Window::edit(const std::wstring & text, int x, int y, int w, int h, int id, DWORD extra, HWND parent) {
-    return add(WC_EDITW, text, WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL | extra, x, y, w, h, id, parent);
+    // A multi-line edit wraps its lines; a single-line one scrolls.
+    const bool multi = (extra & ES_MULTILINE) != 0;
+    // Read-only text (transcripts, records) goes into a rich edit: the plain EDIT control breaks lines inside words
+    // when the text mixes scripts (Cyrillic with Latin words or an em dash), and it holds 32K characters by default.
+    static const bool rich = LoadLibraryW(L"Msftedit.dll") != nullptr;
+    const bool use_rich = multi && (extra & ES_READONLY) && rich;
+    HWND c = add(use_rich ? MSFTEDIT_CLASS : WC_EDITW, use_rich ? L"" : text,
+                 WS_TABSTOP | WS_BORDER | (multi ? 0 : ES_AUTOHSCROLL) | extra, x, y, w, h, id, parent);
+    if (c && use_rich) {
+        SendMessageW(c, EM_EXLIMITTEXT, 0, 256 * 1024 * 1024);
+        SendMessageW(c, EM_SETBKGNDCOLOR, 0, (LPARAM) GetSysColor(COLOR_WINDOW));
+        SetWindowTextW(c, text.c_str());
+    }
+    if (c && multi) SetWindowSubclass(c, multiline_edit_proc, 1, 0);
+    return c;
 }
 
 HWND Window::ctl(int id) const {
@@ -275,12 +334,25 @@ int Window::combo_index(int id) const {
     return (int) SendMessageW(ctl(id), CB_GETCURSEL, 0, 0);
 }
 
+// A control that goes disabled or hidden while it has the focus hands it on to the next one, or the keyboard is left
+// nowhere (Download -> Cancel). Posted: the caller may enable the next control a moment later in the same refresh.
+
+static void move_focus_off(HWND root, HWND c) {
+    if (GetFocus() == c) PostMessageW(root, WM_MOVE_FOCUS_OFF, (WPARAM) c, 0);
+}
+
 void Window::enable(int id, bool on) {
-    if (HWND c = ctl(id)) EnableWindow(c, on);
+    HWND c = ctl(id);
+    if (!c || (IsWindowEnabled(c) != FALSE) == on) return;
+    if (!on) move_focus_off(hwnd, c);
+    EnableWindow(c, on);
 }
 
 void Window::show_ctl(int id, bool on) {
-    if (HWND c = ctl(id)) ShowWindow(c, on ? SW_SHOW : SW_HIDE);
+    HWND c = ctl(id);
+    if (!c) return;
+    if (!on) move_focus_off(hwnd, c);
+    ShowWindow(c, on ? SW_SHOW : SW_HIDE);
 }
 
 void ui_register(Window * w) {

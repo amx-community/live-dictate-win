@@ -55,6 +55,8 @@ protected:
     int combo_index(int id) const;
     void enable(int id, bool on);
     void show_ctl(int id, bool on);
+    // Focus on the first tab stop unless a visible control of this window has it.
+    void focus_first();
     HFONT font() const { return font_; }
     int dpi() const { return dpi_; }
 
@@ -65,6 +67,7 @@ private:
     int dpi_ = 96;
     HFONT font_ = nullptr;
     int client_w_ = 0, client_h_ = 0;
+    HWND focus_ = nullptr;
 };
 
 // A child container for a tab page: forwards WM_COMMAND/WM_NOTIFY to its top-level window.

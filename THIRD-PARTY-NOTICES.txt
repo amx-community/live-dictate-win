@@ -1,6 +1,7 @@
 Live Dictate for Windows - third-party notices
 
-The code of live-dictate-win is MIT (LICENSE.txt). The exe links, statically:
+The code of live-dictate-win is MIT (LICENSE.txt). The replacement tables in res/ are taken from the macOS app
+(https://github.com/amx-community/live-dictate, MIT). The exe links, statically:
 
 - audio.cpp (https://github.com/amx-community/audio.cpp, fork of https://github.com/0xShug0/audio.cpp):
   Apache License 2.0. With its bundled dependencies, each under its own license:
@@ -15,6 +16,11 @@ Downloaded on first use (not bundled):
 
 - GigaAM-v4 weights: MIT, by Sber (https://huggingface.co/ai-sage/GigaAM-v4); GGUF conversion
   https://huggingface.co/amx-community/GigaAM-v4-GGUF (MIT).
+- GigaAM Multilingual-v2 weights: MIT, by Sber (https://huggingface.co/ai-sage/GigaAM-Multilingual-v2); GGUF
+  conversion by audio.cpp, https://huggingface.co/audio-cpp/audio.cpp-gguf.
+- Nemotron 3 Diarization weights (Speakers): OpenMDW-1.1 (https://openmdw.ai/license/1-1/), by NVIDIA
+  (https://huggingface.co/nvidia/Nemotron-3-Diarization); GGUF conversion by audio.cpp,
+  https://huggingface.co/audio-cpp/Nemotron-3-Diarization-GGUF (LICENSE.html there).
 - GigaEdge TTS: MIT, by Sber (https://huggingface.co/ai-sage/GigaEdge-Models, tts/model); GGUF conversion
   https://huggingface.co/amx-community/GigaEdge-TTS-GGUF (MIT).
 - The GigaEdge text dictionaries tts/model/text/ru/yo.dict and morph.dict: CC BY-SA 4.0, downloaded unchanged
