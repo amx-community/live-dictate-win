@@ -1,0 +1,184 @@
+# From Live Dictate for macOS (https://github.com/amx-community/live-dictate, Resources/replacements-ru.tsv), MIT License; data unchanged.
+# Live Dictate's built-in replacements: general IT vocabulary, as Russian speech recognized
+# in Cyrillic (or misspelled in Latin), in its usual written form.
+# from<TAB>to; whole words, case-insensitive, ё = е. Inflected forms are explicit
+# (the apostrophe as GigaAM writes GitHub'е). On by default.
+
+апи	API
+апишка	API
+апишки	API
+апишке	API
+апишку	API
+апишкой	API
+кибана	Kibana
+кибаны	Kibana
+кибану	Kibana
+кибане	Kibana
+кибаной	Kibana
+виспер	Whisper
+виспера	Whisper'а
+висперу	Whisper'у
+виспером	Whisper'ом
+виспере	Whisper'е
+мейнлайн	mainline
+мейнлайна	mainline
+мейнлайне	mainline
+хелсчек	healthcheck
+хелс чек	healthcheck
+эскулайт	SQLite
+эскулайта	SQLite
+эскулайте	SQLite
+эскулайтом	SQLite
+гигаэм	GigaAM
+гига эм	GigaAM
+мультилингвал	Multilingual
+пуш ту ток	push-to-talk
+ттс	TTS
+аср	ASR
+рейлс	Rails
+руби он рейлс	Ruby on Rails
+ютуб	YouTube
+ютуба	YouTube
+ютубе	YouTube
+клод код	Claude Code
+клод коде	Claude Code
+postgress	Postgres
+postgres ql	PostgreSQL
+rabbit mq	RabbitMQ
+mac os	macOS
+macos	macOS
+asqlite	SQLite
+golong	Golang
+swift ui	SwiftUI
+node gs	Node.js
+next gs	Next.js
+x code	Xcode
+giga am	GigaAM
+graph ql	GraphQL
+grpc	gRPC
+ci cd	CI/CD
+qibona	Kibana
+kebanu	Kibana
+centry	Sentry
+terra forum	Terraform
+olama	Ollama
+llama cpp	llama.cpp
+hugging phase	Hugging Face
+nompy	NumPy
+numpy	NumPy
+stec overflow	Stack Overflow
+steco overflow	Stack Overflow
+active record	ActiveRecord
+we pac	Webpack
+wepac	Webpack
+healthchik	healthcheck
+helscheek	healthcheck
+push to talk	push-to-talk
+hiroku	Heroku
+versel	Vercel
+superbays	Supabase
+mongo db	MongoDB
+xadup	Hadoop
+prometeus	Prometheus
+wireguard	WireGuard
+tailscale	Tailscale
+tensorflow	TensorFlow
+jquery	jQuery
+utf 8	UTF-8
+пул реквест	pull request
+пул реквеста	pull request'а
+пул реквесте	pull request'е
+пул реквестом	pull request'ом
+пул реквесты	pull request'ы
+пул реквестов	pull request'ов
+мерж реквест	merge request
+мердж реквест	merge request
+гитхаб	GitHub
+гитхаба	GitHub'а
+гитхабе	GitHub'е
+гитхабу	GitHub'у
+гитхабом	GitHub'ом
+гитлаб	GitLab
+гитлаба	GitLab'а
+гитлабе	GitLab'е
+эй пи ай	API
+ямл	YAML
+икс эм эль	XML
+эйч ти эм эль	HTML
+си эс эс	CSS
+эс кью эль	SQL
+постгрес	Postgres
+май эс кью эль	MySQL
+кубернетис	Kubernetes
+энджинкс	nginx
+линукс	Linux
+убунту	Ubuntu
+дебиан	Debian
+макос	macOS
+ай о эс	iOS
+пайтон	Python
+джаваскрипт	JavaScript
+тайпскрипт	TypeScript
+джава	Java
+голанг	Golang
+реакт	React
+ангуляр	Angular
+нод джи эс	Node.js
+эн пи эм	npm
+слак	Slack
+джира	Jira
+конфлюенс	Confluence
+фигма	Figma
+ноушн	Notion
+ви эс код	VS Code
+икс код	Xcode
+интеллидж	IntelliJ
+чат джи пи ти	ChatGPT
+чатгпт	ChatGPT
+опен эй ай	OpenAI
+джи пи ти	GPT
+эл эл эм	LLM
+си пи ю	CPU
+цпу	CPU
+джи пи ю	GPU
+гпу	GPU
+эс эс ди	SSD
+ю ар эль	URL
+рест апи	REST API
+граф кью эль	GraphQL
+эс ди кей	SDK
+си эл ай	CLI
+си ай си ди	CI/CD
+девопс	DevOps
+эй дабл ю эс	AWS
+клаудфлэр	Cloudflare
+ви пи эн	VPN
+эс эс эйч	SSH
+ди эн эс	DNS
+ридми	README
+маркдаун	Markdown
+графана	Grafana
+прометеус	Prometheus
+сентри	Sentry
+терраформ	Terraform
+ви пи эс	VPS
+локалхост	localhost
+оллама	Ollama
+пайторч	PyTorch
+тензорфлоу	TensorFlow
+стек оверфлоу	Stack Overflow
+копайлот	Copilot
+эм си пи	MCP
+актив рекорд	ActiveRecord
+пайтест	pytest
+вебпак	Webpack
+некст джи эс	Next.js
+тейлвинд	Tailwind
+джей квери	jQuery
+гугл клауд	Google Cloud
+сваггер	Swagger
+постман	Postman
+регекс	regex
+джейсон файл	JSON-файл
+питон скрипт	Python-скрипт
+докер контейнер	Docker-контейнер

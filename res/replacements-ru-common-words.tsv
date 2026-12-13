@@ -1,0 +1,32 @@
+# From Live Dictate for macOS (https://github.com/amx-community/live-dictate, Resources/replacements-ru-common-words.tsv), MIT License; data unchanged.
+# Live Dictate's built-in replacements: general IT vocabulary whose spoken form is also an
+# ordinary Russian word, a common first name or an ordinary English word («Питон», «Кафка»,
+# «Джейсон»…). Same format as replacements-ru.tsv. Off by default.
+
+гемма	Gemma
+геммы	Gemma
+гемму	Gemma
+гемме	Gemma
+ios	iOS
+jara	Jira
+sidekick	Sidekiq
+copilot	Copilot
+tailwind	Tailwind
+local host	localhost
+rast	Rust
+джейсон	JSON
+джейсона	JSON'а
+джейсоне	JSON'е
+джейсоном	JSON'ом
+джейсоны	JSON'ы
+джейсонов	JSON'ов
+редис	Redis
+кафка	Kafka
+докер	Docker
+докера	Docker'а
+докере	Docker'е
+докером	Docker'ом
+питон	Python
+котлин	Kotlin
+свифт	Swift
+сайдкик	Sidekiq

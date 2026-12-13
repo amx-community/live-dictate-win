@@ -29,6 +29,18 @@ template <class T> struct ComPtr {
 const GUID kSubtypeFloat = {0x00000003, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 const GUID kSubtypePcm = {0x00000001, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 
+std::wstring friendly_name(IMMDevice * device) {
+    std::wstring name;
+    ComPtr<IPropertyStore> props;
+    if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &props))) {
+        PROPVARIANT v;
+        PropVariantInit(&v);
+        if (SUCCEEDED(props->GetValue(PKEY_Device_FriendlyName, &v)) && v.vt == VT_LPWSTR) name = v.pwszVal;
+        PropVariantClear(&v);
+    }
+    return name;
+}
+
 }  // namespace
 
 Capture::~Capture() {
@@ -39,8 +51,44 @@ std::string Capture::device_name() const {
     return device_;
 }
 
-bool Capture::start(std::string & error) {
+std::vector<Microphone> list_microphones(std::wstring * default_name) {
+    std::vector<Microphone> out;
+    if (default_name) default_name->clear();
+    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    {
+        ComPtr<IMMDeviceEnumerator> enumerator;
+        ComPtr<IMMDeviceCollection> devices;
+        if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
+                                       (void **) &enumerator)) &&
+            SUCCEEDED(enumerator->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, &devices))) {
+            UINT n = 0;
+            devices->GetCount(&n);
+            for (UINT i = 0; i < n; ++i) {
+                ComPtr<IMMDevice> d;
+                if (FAILED(devices->Item(i, &d))) continue;
+                Microphone m;
+                LPWSTR id = nullptr;
+                if (SUCCEEDED(d->GetId(&id))) {
+                    m.id = id;
+                    CoTaskMemFree(id);
+                }
+                m.name = friendly_name(d.p);
+                out.push_back(m);
+            }
+            if (default_name) {
+                ComPtr<IMMDevice> d;
+                if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eCapture, eConsole, &d))) *default_name = friendly_name(d.p);
+            }
+        }
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
+    return out;
+}
+
+bool Capture::start(const std::wstring & device_id, std::string & error) {
     if (running_) return true;
+    want_id_ = device_id;
+    lost_ = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         samples_.clear();
@@ -92,17 +140,22 @@ void Capture::run() {
             hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
                                   (void **) &enumerator);
             if (FAILED(hr)) { fail("MMDeviceEnumerator", hr); break; }
-            hr = enumerator->GetDefaultAudioEndpoint(eCapture, eConsole, &device);
-            if (FAILED(hr)) { fail("no microphone: GetDefaultAudioEndpoint", hr); break; }
-            {
-                ComPtr<IPropertyStore> props;
-                if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &props))) {
-                    PROPVARIANT v;
-                    PropVariantInit(&v);
-                    if (SUCCEEDED(props->GetValue(PKEY_Device_FriendlyName, &v)) && v.vt == VT_LPWSTR) device_ = narrow(v.pwszVal);
-                    PropVariantClear(&v);
+            if (!want_id_.empty()) {
+                DWORD state = 0;
+                if (FAILED(enumerator->GetDevice(want_id_.c_str(), &device)) || FAILED(device->GetState(&state)) ||
+                    state != DEVICE_STATE_ACTIVE) {
+                    if (device.p) {
+                        device.p->Release();
+                        device.p = nullptr;
+                    }
+                    logf("capture: the chosen microphone is not connected; using the system default");
                 }
             }
+            if (!device.p) {
+                hr = enumerator->GetDefaultAudioEndpoint(eCapture, eConsole, &device);
+                if (FAILED(hr)) { fail("no microphone: GetDefaultAudioEndpoint", hr); break; }
+            }
+            device_ = narrow(friendly_name(device.p));
             hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void **) &client);
             if (FAILED(hr)) { fail("IAudioClient", hr); break; }
             hr = client->GetMixFormat(&mix);
@@ -145,7 +198,15 @@ void Capture::run() {
                     BYTE * data = nullptr;
                     UINT32 frames = 0;
                     DWORD flags = 0;
-                    if (capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr) != S_OK) break;
+                    hr = capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
+                    if (hr == AUDCLNT_E_DEVICE_INVALIDATED) {
+                        // Unplugged while recording: keep what we have and stop.
+                        logf("capture: %s went away while recording", device_.c_str());
+                        lost_ = true;
+                        stop_ = true;
+                        break;
+                    }
+                    if (hr != S_OK) break;
                     chunk.assign(frames, 0.0f);
                     if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT)) {
                         for (UINT32 f = 0; f < frames; ++f) {

@@ -5,6 +5,7 @@
 #include <audiocpp.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <vector>
@@ -138,55 +139,219 @@ std::string engine_version() {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-std::unique_ptr<Asr> Asr::load(const std::wstring & model_path, const EngineOptions & opt, std::string & error) {
-    std::unique_ptr<Asr> a(new Asr());
-    a->threads = opt.threads > 0 ? opt.threads : default_threads();
-    double t0 = now_seconds();
-    if (!load_model(model_path, "gigaam_asr", a->registry_, a->model_, error)) return nullptr;
-    if (audiocpp_model_supports(a->model_, "asr", "offline") != 1) {
-        error = std::string(audiocpp_model_family(a->model_)) + " does not support offline asr";
+std::string Transcript::clock(double seconds, int decimals) {
+    const double s = seconds > 0 ? seconds : 0;
+    const int minutes = (int) (s / 60);
+    const double rest = s - minutes * 60.0;
+    return format("%02d:%0*.*f", minutes, decimals + 3, decimals, rest);
+}
+
+std::string Transcript::timestamped() const {
+    std::vector<TimedText> lines = segments;
+    if (lines.empty() && !text.empty()) {
+        TimedText t;
+        t.start = words.empty() ? 0 : words.front().start;
+        t.end = words.empty() ? audio_seconds : words.back().end;
+        t.text = text;
+        lines.push_back(t);
+    }
+    std::string out;
+    for (const auto & l : lines) {
+        if (!out.empty()) out += "\n";
+        out += "[" + clock(l.start) + " \xE2\x80\x93 " + clock(l.end) + "] " + l.text;
+    }
+    return out;
+}
+
+std::shared_ptr<AsrModel> AsrModel::load(const std::wstring & path, std::string & error) {
+    std::shared_ptr<AsrModel> m(new AsrModel());
+    const double t0 = now_seconds();
+    if (!load_model(path, "gigaam_asr", m->registry_, m->model_, error)) return nullptr;
+    if (audiocpp_model_supports(m->model_, "asr", "offline") != 1) {
+        error = std::string(audiocpp_model_family(m->model_)) + " does not support offline asr";
         return nullptr;
     }
-    a->load_seconds = now_seconds() - t0;
-    t0 = now_seconds();
+    m->path = path;
+    m->load_seconds = now_seconds() - t0;
+    logf("asr: %s loaded in %.2f s", narrow(path).c_str(), m->load_seconds);
+    return m;
+}
+
+AsrModel::~AsrModel() {
+    audiocpp_model_free(model_);
+    audiocpp_registry_free(registry_);
+    if (!path.empty()) logf("asr: %s released", narrow(path).c_str());
+}
+
+std::unique_ptr<Asr> Asr::create(std::shared_ptr<AsrModel> model, const std::string & head, const EngineOptions & opt,
+                                 std::string & error) {
+    std::unique_ptr<Asr> a(new Asr());
+    a->threads = opt.threads > 0 ? opt.threads : default_threads();
+    a->model = std::move(model);
+    a->head = head == "raw" ? "raw" : "e2e";
+    a->load_seconds = a->model->load_seconds;
+    const double t0 = now_seconds();
     Options options;
-    if (!create_session(a->model_, "asr", opt, options.h, a->threads, a->session_, a->impl, error)) return nullptr;
+    audiocpp_options_set(options.h, "gigaam_asr.head", a->head.c_str());
+    if (!create_session(a->model->handle(), "asr", opt, options.h, a->threads, a->session_, a->impl, error)) return nullptr;
     a->session_seconds = now_seconds() - t0;
-    logf("asr: %s loaded in %.2f s, session %s, %d threads, %.2f s", narrow(model_path).c_str(), a->load_seconds,
-         a->impl.c_str(), a->threads, a->session_seconds);
+    logf("asr: session %s, head %s, %d threads, %.2f s", a->impl.c_str(), a->head.c_str(), a->threads, a->session_seconds);
     return a;
+}
+
+std::unique_ptr<Asr> Asr::load(const std::wstring & model_path, const EngineOptions & opt, std::string & error) {
+    auto m = AsrModel::load(model_path, error);
+    if (!m) return nullptr;
+    return create(m, "e2e", opt, error);
 }
 
 Asr::~Asr() {
     audiocpp_session_free(session_);
-    audiocpp_model_free(model_);
-    audiocpp_registry_free(registry_);
 }
 
 bool Asr::transcribe(const std::vector<float> & samples, std::string & text, std::string & error) {
-    text.clear();
+    Transcript t;
+    if (!transcribe(samples, AsrRequest{}, t, error)) return false;
+    text = t.text;
+    return true;
+}
+
+namespace {
+
+std::string trimmed(const char * s) {
+    std::string text = s ? s : "";
+    size_t b = text.find_first_not_of(" \r\n");
+    if (b == std::string::npos) return {};
+    size_t e = text.find_last_not_of(" \r\n");
+    return text.substr(b, e - b + 1);
+}
+
+}  // namespace
+
+bool Asr::transcribe(const std::vector<float> & samples, const AsrRequest & r, Transcript & out, std::string & error) {
+    out = Transcript();
     last_run_seconds = 0;
+    out.audio_seconds = samples.size() / 16000.0;
     if (samples.empty()) return true;
     Request req;
+    if (r.timestamps) audiocpp_request_set_option(req.h, "return_timestamps", "true");
+    if (!r.hotwords.empty()) audiocpp_request_set_option(req.h, "hotwords", r.hotwords.c_str());
+    if (!r.language.empty()) audiocpp_request_set_option(req.h, "language", r.language.c_str());
     audiocpp_status s = audiocpp_request_set_audio(req.h, samples.data(), samples.size(), 16000, 1);
     if (s != AUDIOCPP_OK) {
         error = status_text("request_set_audio", s);
         return false;
     }
     Result res;
-    double t0 = now_seconds();
+    const double t0 = now_seconds();
     s = audiocpp_session_run(session_, req.h, &res.h);
-    last_run_seconds = now_seconds() - t0;
+    last_run_seconds = out.run_seconds = now_seconds() - t0;
     if (s != AUDIOCPP_OK) {
         error = status_text("session_run (asr)", s);
         return false;
     }
     const char * t = nullptr;
     const char * lang = nullptr;
-    if (audiocpp_result_text(res.h, &t, &lang) == AUDIOCPP_OK && t) text = t;
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\n' || text.back() == '\r')) text.pop_back();
-    size_t start = text.find_first_not_of(" \r\n");
-    text = start == std::string::npos ? std::string() : text.substr(start);
+    if (audiocpp_result_text(res.h, &t, &lang) == AUDIOCPP_OK) out.text = trimmed(t);
+    const size_t ns = audiocpp_result_segment_count(res.h);
+    for (size_t i = 0; i < ns; ++i) {
+        int64_t a = 0, b = 0;
+        float conf = 0;
+        const char * text = nullptr;
+        if (audiocpp_result_segment(res.h, i, &a, &b, &conf, &text) != AUDIOCPP_OK) continue;
+        out.segments.push_back({a / 16000.0, b / 16000.0, trimmed(text), conf});
+    }
+    const size_t nw = audiocpp_result_word_count(res.h);
+    for (size_t i = 0; i < nw; ++i) {
+        int64_t a = 0, b = 0;
+        float conf = 0;
+        const char * word = nullptr;
+        if (audiocpp_result_word(res.h, i, &word, &a, &b, &conf) != AUDIOCPP_OK) continue;
+        out.words.push_back({a / 16000.0, b / 16000.0, word ? word : "", conf});
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+std::unique_ptr<Diarizer> Diarizer::load(const std::wstring & model_path, const EngineOptions & opt, std::string & error) {
+    std::unique_ptr<Diarizer> d(new Diarizer());
+    d->threads = opt.threads > 0 ? opt.threads : default_threads();
+    const double t0 = now_seconds();
+    if (!load_model(model_path, "nemotron_3_diar", d->registry_, d->model_, error)) return nullptr;
+    if (audiocpp_model_supports(d->model_, "diar", "streaming") != 1) {
+        error = std::string(audiocpp_model_family(d->model_)) + " does not support streaming diar";
+        return nullptr;
+    }
+    audiocpp_backend_config cfg{"cpu", 0, d->threads};
+    Options options;
+    audiocpp_status s = audiocpp_session_create(d->model_, "diar", "streaming", &cfg, options.h, &d->session_);
+    if (s != AUDIOCPP_OK) {
+        error = status_text("session_create (diar)", s);
+        return nullptr;
+    }
+    int64_t chunk = 0;
+    if (audiocpp_stream_policy(d->session_, nullptr, nullptr, &chunk, nullptr) == AUDIOCPP_OK && chunk > 0)
+        d->chunk_samples = chunk;
+    d->load_seconds = now_seconds() - t0;
+    logf("diar: %s loaded in %.2f s, chunk %lld samples, %d threads", narrow(model_path).c_str(), d->load_seconds,
+         d->chunk_samples, d->threads);
+    return d;
+}
+
+Diarizer::~Diarizer() {
+    audiocpp_session_free(session_);
+    audiocpp_model_free(model_);
+    audiocpp_registry_free(registry_);
+}
+
+bool Diarizer::diarize(const std::vector<float> & samples, std::vector<SpeakerTurnRaw> & turns,
+                       const std::function<bool(size_t, size_t)> & progress, std::string & error) {
+    turns.clear();
+    const double t0 = now_seconds();
+    audiocpp_status s = audiocpp_stream_start(session_, nullptr);
+    if (s != AUDIOCPP_OK) {
+        error = status_text("stream_start (diar)", s);
+        return false;
+    }
+    size_t offset = 0;
+    while (offset < samples.size()) {
+        const size_t n = std::min((size_t) chunk_samples, samples.size() - offset);
+        audiocpp_event * event = nullptr;
+        s = audiocpp_stream_push(session_, samples.data() + offset, n, 16000, 1, (int64_t) offset, &event);
+        // Turns that closed come as events too; the final result holds them all.
+        while (s == AUDIOCPP_OK && event) {
+            audiocpp_event_free(event);
+            event = nullptr;
+            s = audiocpp_stream_next_event(session_, &event);
+        }
+        if (s != AUDIOCPP_OK) {
+            error = status_text("stream_push (diar)", s);
+            audiocpp_stream_reset(session_);
+            return false;
+        }
+        offset += n;
+        if (progress && !progress(offset, samples.size())) {
+            audiocpp_stream_reset(session_);
+            error = "cancelled";
+            return false;
+        }
+    }
+    Result res;
+    s = audiocpp_stream_finish(session_, &res.h);
+    if (s != AUDIOCPP_OK) {
+        error = status_text("stream_finish (diar)", s);
+        return false;
+    }
+    const size_t n = audiocpp_result_speaker_turn_count(res.h);
+    for (size_t i = 0; i < n; ++i) {
+        int64_t a = 0, b = 0;
+        const char * id = nullptr;
+        float conf = 0;
+        if (audiocpp_result_speaker_turn(res.h, i, &a, &b, &id, &conf, nullptr) != AUDIOCPP_OK) continue;
+        turns.push_back({a / 16000.0, b / 16000.0, id ? id : "", conf});
+    }
+    last_run_seconds = now_seconds() - t0;
     return true;
 }
 

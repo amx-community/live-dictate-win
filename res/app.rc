@@ -1,5 +1,6 @@
 #include <windows.h>
 #include "../src/resource.h"
+#include "../src/resource_ids_cleanup.h"
 
 IDI_APP ICON "app.ico"
 IDI_IDLE ICON "idle.ico"
@@ -7,6 +8,9 @@ IDI_RECORDING ICON "recording.ico"
 IDI_BUSY ICON "busy.ico"
 
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
+
+IDR_REPL_RU RCDATA "replacements-ru.tsv"
+IDR_REPL_RU_COMMON RCDATA "replacements-ru-common-words.tsv"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION LDW_VERSION_RC

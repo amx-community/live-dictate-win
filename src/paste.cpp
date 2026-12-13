@@ -1,5 +1,7 @@
 #include "paste.h"
 
+#include "hotkey.h"
+
 #include "util.h"
 
 #include <cstring>
@@ -83,6 +85,8 @@ void send_ctrl_v() {
     in[2].ki.dwFlags = KEYEVENTF_KEYUP;
     in[3].ki.wVk = VK_CONTROL;
     in[3].ki.dwFlags = KEYEVENTF_KEYUP;
+    // Tagged: the hotkey hook lets our own keys through and does not count them as the user's input.
+    for (auto & e : in) e.ki.dwExtraInfo = kOwnInputTag;
     SendInput(4, in, sizeof(INPUT));
 }
 

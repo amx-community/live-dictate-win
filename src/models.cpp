@@ -8,6 +8,10 @@
 
 #include <vector>
 
+#define LDW_WIDEN2(x) L##x
+#define LDW_WIDEN(x) LDW_WIDEN2(x)
+#define LDW_VERSION_W LDW_WIDEN(LDW_VERSION)
+
 namespace ldw {
 
 long long ModelSpec::total_size() const {
@@ -16,14 +20,52 @@ long long ModelSpec::total_size() const {
     return t;
 }
 
+int ModelSpec::megabytes() const {
+    return (int) ((total_size() + 500000) / 1000000);
+}
+
 const ModelSpec & asr_model() {
     static const ModelSpec m{
         "gigaam-v4",
         "GigaAM-v4",
+        ModelKind::Recognition,
         {{"gigaam-v4-rnnt-q8_0.gguf",
           "https://huggingface.co/amx-community/GigaAM-v4-GGUF/resolve/395373afe9eae8f21834bb8f43c3623c9da3c220/"
           "gigaam-v4-rnnt-q8_0.gguf",
-          270912032LL, "14ad051b9e61a732aca2b7de8466553a64a6d6749341f2440cc5afa59c4ebe53"}}};
+          270912032LL, "14ad051b9e61a732aca2b7de8466553a64a6d6749341f2440cc5afa59c4ebe53"}},
+        {"ru", "en"},
+        false};
+    return m;
+}
+
+const ModelSpec & multilingual_model() {
+    static const ModelSpec m{
+        "gigaam-multilingual-v2",
+        "GigaAM Multilingual-v2",
+        ModelKind::Recognition,
+        {{"gigaam-multilingual-v2-rnnt-q8_0.gguf",
+          "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6ce7ba8b319aa35d385a9481d69fc03de14ac72f/"
+          "GigaAM-ASR-GGUF/gigaam-multilingual-v2-rnnt-q8_0.gguf",
+          867834368LL, "8f51325379f1a82eb6b96af1c21e3e9ab1b93177ab95d7dd5e5d6af382ac9d3f"}},
+        // The order of language_conditioning.languages in the GGUF's config.
+        {"ru", "en", "kk", "ky", "uz", "be", "fr", "es", "ba", "ka", "hy", "ro", "tk", "az", "tg", "de", "it", "nl", "pl",
+         "pt", "tt"},
+        true};
+    return m;
+}
+
+const ModelSpec & diarization_model() {
+    // audio.cpp's GGUF of NVIDIA's checkpoint (OpenMDW-1.1).
+    static const ModelSpec m{
+        "nemotron-3-diarization",
+        "Nemotron 3 Diarization",
+        ModelKind::Diarization,
+        {{"nemotron-3-diarization-q8_0.gguf",
+          "https://huggingface.co/audio-cpp/Nemotron-3-Diarization-GGUF/resolve/647d39feaa0e91dca5ce355a95403837b76dff56/"
+          "nemotron-3-diarization-q8_0.gguf",
+          106675136LL, "9a737455bd10123bcf1e036d9a0b07b6e8c42e7d0dd1a5ee4141dc386db46d0b"}},
+        {},
+        false};
     return m;
 }
 
@@ -31,6 +73,7 @@ const ModelSpec & tts_model() {
     static const ModelSpec m{
         "gigaedge-tts",
         "GigaEdge TTS",
+        ModelKind::Speech,
         {{"gigaedge-tts-f16.gguf",
           "https://huggingface.co/amx-community/GigaEdge-TTS-GGUF/resolve/77a0cda3c61825fd146e2903a2590476188381ff/"
           "gigaedge-tts-f16.gguf",
@@ -43,8 +86,97 @@ const ModelSpec & tts_model() {
          {"gigaedge-tts-text-ru\\morph.dict",
           "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/"
           "tts/model/text/ru/morph.dict",
-          3473259LL, "20aa9dcf1d0d7fe0c6df78287933f0bdc577e50e01a021e43823e1bd79a04380"}}};
+          3473259LL, "20aa9dcf1d0d7fe0c6df78287933f0bdc577e50e01a021e43823e1bd79a04380"}},
+        {"ru"},
+        false};
     return m;
+}
+
+const std::vector<const ModelSpec *> & recognition_models() {
+    static const std::vector<const ModelSpec *> v = {&asr_model(), &multilingual_model()};
+    return v;
+}
+
+const std::vector<const ModelSpec *> & downloadable_models() {
+    static const std::vector<const ModelSpec *> v = {&asr_model(), &multilingual_model(), &diarization_model(),
+                                                     &tts_model()};
+    return v;
+}
+
+const ModelSpec * find_model(const std::string & id) {
+    for (const ModelSpec * m : downloadable_models())
+        if (id == m->id) return m;
+    return nullptr;
+}
+
+const ModelSpec & resolve_recognition(const std::string & id) {
+    for (const ModelSpec * m : recognition_models())
+        if (id == m->id) return *m;
+    return asr_model();
+}
+
+Deletion plan_deletion(const ModelSpec & m, const std::string & selected_id, bool speakers_on, bool dictating,
+                       const std::string & downloading_id, const std::string & busy_recognition_id, bool speaking) {
+    Deletion d;
+    if (downloading_id == m.id) {
+        d.blocked = Deletion::Blocked::Downloading;
+        return d;
+    }
+    if (m.kind == ModelKind::Speech) {
+        if (speaking) d.blocked = Deletion::Blocked::Speaking;
+        else d.releases_synthesizer = true;
+        return d;
+    }
+    if (m.kind == ModelKind::Diarization) {
+        d.releases_diarizer = true;
+        d.switches_speakers_off = speakers_on;
+        return d;
+    }
+    // Any recognition model while recording: the one loaded may still be the previous selection.
+    if (dictating) {
+        d.blocked = Deletion::Blocked::Dictating;
+        return d;
+    }
+    if (busy_recognition_id == m.id) {
+        d.blocked = Deletion::Blocked::Retranscribing;
+        return d;
+    }
+    d.unloads_dictation_model = &resolve_recognition(selected_id) == &m;
+    return d;
+}
+
+std::string selection_after_download(const std::string & selected_id, const std::string & downloaded_id,
+                                     const std::vector<std::string> & installed) {
+    const ModelSpec & selected = resolve_recognition(selected_id);
+    auto has = [&](const std::string & id) {
+        for (const auto & x : installed)
+            if (x == id) return true;
+        return false;
+    };
+    if (has(selected.id)) return selected.id;
+    bool others = false;
+    for (const ModelSpec * m : recognition_models())
+        if (m->id != downloaded_id && has(m->id)) others = true;
+    const ModelSpec * d = find_model(downloaded_id);
+    return !others && d && d->kind == ModelKind::Recognition ? downloaded_id : std::string(selected.id);
+}
+
+std::vector<std::string> language_hints(const ModelSpec & m) {
+    std::vector<std::string> v;
+    if (!m.language_hint) return v;
+    v.push_back("");
+    v.push_back("ru-en");
+    for (const char * l : m.languages) v.push_back(l);
+    return v;
+}
+
+std::string effective_language(const std::string & hint, const ModelSpec & m) {
+    std::string h;
+    for (char c : hint)
+        if (c != ' ') h += (char) tolower((unsigned char) c);
+    for (const auto & x : language_hints(m))
+        if (x == h) return h;
+    return "";
 }
 
 std::wstring models_dir() {
@@ -67,6 +199,46 @@ bool model_present(const ModelSpec & m) {
     for (const auto & f : m.files)
         if (file_size(model_path(f)) != f.size) return false;
     return true;
+}
+
+long long model_partial_bytes(const ModelSpec & m) {
+    long long t = 0;
+    for (const auto & f : m.files) {
+        const long long whole = file_size(model_path(f));
+        if (whole == f.size) {
+            t += whole;
+            continue;
+        }
+        const long long part = file_size(model_path(f) + L".part");
+        if (part > 0 && part <= f.size) t += part;
+    }
+    return t;
+}
+
+bool delete_model_files(const ModelSpec & m, std::string & error) {
+    const std::wstring lock_path = models_dir() + L"\\." + widen(m.id) + L".download.lock";
+    // The download holds this file open without sharing: while it exists and is open, a download runs (maybe in
+    // another process, e.g. the command line).
+    HANDLE lock = CreateFileW(lock_path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (lock == INVALID_HANDLE_VALUE) {
+        error = std::string(m.display) + " is being downloaded";
+        return false;
+    }
+    bool ok = true;
+    for (const auto & f : m.files) {
+        for (const std::wstring & p : {model_path(f), model_path(f) + L".part"}) {
+            if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+            if (!DeleteFileW(p.c_str())) {
+                error = format("cannot delete %s (error %lu)", narrow(p).c_str(), GetLastError());
+                ok = false;
+            }
+        }
+    }
+    if (m.kind == ModelKind::Speech) RemoveDirectoryW(tts_text_data_dir().c_str());
+    CloseHandle(lock);
+    logf("delete %s: %s", m.id, ok ? "ok" : error.c_str());
+    return ok;
 }
 
 std::string sha256_file(const std::wstring & path, std::string & error) {
@@ -136,7 +308,7 @@ bool fetch(const ModelFile & f, const std::wstring & part, long long base_done, 
         error = last_error_text("WinHttpCrackUrl");
         return false;
     }
-    WinHttp session(WinHttpOpen(L"live-dictate-win/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+    WinHttp session(WinHttpOpen(L"live-dictate-win/" LDW_VERSION_W, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                                 WINHTTP_NO_PROXY_BYPASS, 0));
     if (!session.h) {
         error = last_error_text("WinHttpOpen");

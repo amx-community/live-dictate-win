@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 env:
-  AUDIOCPP_COMMIT: 74b1efb2b3edef6db6dfb0cade9a9f15513964e6 # amx-community/audio.cpp, branch win-amx
+  AUDIOCPP_COMMIT: 06ac80f8869dd06a15ba8b1343e3b401452700e1 # amx-community/audio.cpp, branch win-amx-2
   LLVM_VERSION: 22.1.8
   LLVM_INSTALLER_SHA256: 16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c # LLVM-22.1.8-win64.exe
   LDW_LLVM: C:\llvm
@@ -108,7 +108,8 @@ jobs:
           "$exe" --version | tee version.txt
           grep -q "^live-dictate-win ${{ steps.version.outputs.version }}, audio.cpp " version.txt
           "$exe" --help > help.txt
-          grep -q 'live-dictate-win.exe asr <file.wav>' help.txt
+          grep -q 'live-dictate-win.exe asr <audio file>' help.txt
+          "$exe" --l10n-check
 
       - name: SHA-256
         shell: bash
@@ -150,7 +151,7 @@ jobs:
           cat > notes.md <<EOF
           Portable x64 build for Windows 10/11 (any CPU with AVX2; AVX-512 and AMX are picked at run time). Unzip and run \`live-dictate-win.exe\`; keep \`libomp.dll\` next to it.
 
-          Built by GitHub Actions from this tag with clang-cl (LLVM $LLVM_VERSION) and audio.cpp [\`${AUDIOCPP_COMMIT:0:8}\`](https://github.com/amx-community/audio.cpp/commit/$AUDIOCPP_COMMIT) (branch \`win-amx\`).
+          Built by GitHub Actions from this tag with clang-cl (LLVM $LLVM_VERSION) and audio.cpp [\`${AUDIOCPP_COMMIT:0:8}\`](https://github.com/amx-community/audio.cpp/commit/$AUDIOCPP_COMMIT) (branch \`win-amx-2\`).
 
           SHA-256 of \`$zip\`: \`$sha\`
           EOF

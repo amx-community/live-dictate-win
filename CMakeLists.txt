@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(live_dictate_win VERSION 0.1.0 LANGUAGES C CXX RC)
+project(live_dictate_win VERSION 0.2.0 LANGUAGES C CXX RC)
 
 if (NOT WIN32)
     message(FATAL_ERROR "live-dictate-win is a Windows app")
@@ -9,7 +9,7 @@ if (NOT (CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_
 endif()
 
 set(LDW_AUDIOCPP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/audio.cpp" CACHE PATH
-    "audio.cpp source tree (amx-community/audio.cpp, branch win-amx)")
+    "audio.cpp source tree (amx-community/audio.cpp, branch win-amx-2)")
 if (NOT EXISTS "${LDW_AUDIOCPP_DIR}/include/audiocpp.h")
     message(FATAL_ERROR "audio.cpp not found at ${LDW_AUDIOCPP_DIR}: see README, Build")
 endif()
@@ -38,7 +38,7 @@ set(AUDIOCPP_BUILD_C_API ON CACHE BOOL "" FORCE)
 set(AUDIOCPP_BUILD_C_API_STATIC ON CACHE BOOL "" FORCE)
 set(AUDIOCPP_DEPLOYMENT_BUILD ON CACHE BOOL "" FORCE)
 set(AUDIOCPP_MODEL_SET custom CACHE STRING "" FORCE)
-set(AUDIOCPP_MODELS "gigaam_asr,gigaedge_tts" CACHE STRING "" FORCE)
+set(AUDIOCPP_MODELS "gigaam_asr,nemotron_3_diar,gigaedge_tts" CACHE STRING "" FORCE)
 set(AUDIOCPP_BUILD_NATIVE_MODEL_MANAGER OFF CACHE BOOL "" FORCE)
 set(AUDIOCPP_VERSION "live-dictate-win" CACHE STRING "" FORCE)
 option(LDW_NATIVE_CPU "Build ggml for this machine's CPU only (comparisons; the exe may not run elsewhere)" OFF)
@@ -67,21 +67,34 @@ add_executable(live-dictate-win WIN32
     src/app.cpp
     src/audio.cpp
     src/capture.cpp
+    src/cleanup.cpp
+    src/decode.cpp
     src/engine.cpp
+    src/hotkey.cpp
+    src/i18n.cpp
     src/jobs.cpp
+    src/json.cpp
     src/models.cpp
     src/paste.cpp
+    src/recordings.cpp
+    src/settings.cpp
+    src/speakers.cpp
     src/text.cpp
+    src/ui.cpp
     src/util.cpp
+    src/windows.cpp
     res/app.rc
 )
 target_compile_definitions(live-dictate-win PRIVATE
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
     LDW_VERSION="${PROJECT_VERSION}")
+set_source_files_properties(res/app.rc PROPERTIES OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/res/replacements-ru.tsv;${CMAKE_CURRENT_SOURCE_DIR}/res/replacements-ru-common-words.tsv;${CMAKE_CURRENT_SOURCE_DIR}/res/app.manifest")
 set_source_files_properties(res/app.rc PROPERTIES COMPILE_DEFINITIONS
     "LDW_VERSION=\"${PROJECT_VERSION}\";LDW_VERSION_RC=${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},${PROJECT_VERSION_PATCH},0")
 target_link_libraries(live-dictate-win PRIVATE audiocpp_static
-    winhttp bcrypt ole32 shell32 user32 comdlg32 advapi32)
+    winhttp bcrypt ole32 shell32 user32 comdlg32 advapi32 gdi32 comctl32 uxtheme
+    mfplat mfreadwrite mfuuid propsys winmm wtsapi32 psapi)
 # The manifest comes from res/app.rc.
 target_link_options(live-dictate-win PRIVATE /MANIFEST:NO)
 find_file(LDW_LIBOMP_DLL libomp.dll HINTS "${LDW_LLVM_BIN}" "$ENV{ProgramFiles}/LLVM/bin" NO_DEFAULT_PATH)
