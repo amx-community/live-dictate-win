@@ -13,6 +13,13 @@ linked into one exe. No cloud, no GPU; the internet is used once, to download th
 
 It is the first, minimal version: no settings window, no streaming, no live preview (see "Known gaps").
 
+## Download
+
+[Releases](https://github.com/amx-community/live-dictate-win/releases): `live-dictate-win-<version>-x64.zip` and
+its SHA-256. The zips are built by GitHub Actions (`.github/workflows/release.yml`) from the release tag, with the
+official LLVM release (pinned version and checksum) and audio.cpp at the commit pinned in
+`scripts/fetch-audiocpp.bat`; the build checks that the `optimized_v1` kernels and their AMX tier are compiled in.
+
 ## Use
 
 1. Unzip `live-dictate-win-<version>-x64.zip` anywhere (the exe and `libomp.dll` must stay together).
