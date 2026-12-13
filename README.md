@@ -274,10 +274,9 @@ Later, with the host busier:
 
   The output, raw turns included (`--turns`: start, end, voice, confidence to six digits), is byte-identical before
   and after; 0.50 GB is the recognition's own peak, the diarizer now stays under it.
-- In the app (Transcribe a File, the same file, Speakers on, GigaAM-v4 already loaded for dictation), measured
-  before that change: "10:00 of audio recognized in 5.0 s · 6 voices in 10.3 s"; peak working set 1.04 GB,
-  private bytes 3.5 GB during the run and back to 0.3 GB after it. The app loads the diarizer through the same code
-  as the command line.
+- In the app (Transcribe a File, the same file, Speakers on, GigaAM-v4 already loaded for dictation), the 0.2.0
+  release zip: "10:00 of audio recognized in 4.2 s · 6 voices in 8.4 s"; private bytes 314 MB before the run, peak
+  769 MB, 315 MB after it (before the change above the peak was 3.54 GB).
 - A two-voice dialogue (two TTS voices taking six turns, 31 s): the replicas alternate A/B exactly at every turn.
 - `--threads 4`: CPU time / wall time 3.9 (the OpenMP pool limited), 16 threads: 14. The text is byte-identical
   for 4 and 16 threads.
@@ -331,6 +330,18 @@ Icons: `python3 scripts/make-icons.py` draws `res/*.ico` (standard library only)
   build); not tested on ARM64.
 - Insertion is clipboard + Ctrl+V: windows that ignore Ctrl+V (some terminals) do not get the text.
 - The exe is not signed and there is no installer: SmartScreen may warn on first start.
+
+### Known issues in 0.2.0
+
+Found in the acceptance run of the release zip; not fixed yet.
+
+- Settings: with the focus inside a page (for example on "Start with Windows"), Ctrl+Tab rebuilds the page and
+  leaves no visible focus; the next Tab lands on Close, and Space then closes the window, so a change made just
+  before may be lost. With the focus on the tab strip, Ctrl+Tab works as expected.
+- First-launch window: while a model downloads, the disabled button reads "Resume" instead of "Download".
+- Transcribe a File: the status line disappears after the interface language is changed.
+- My Recordings: the Text column shows the leading space that was inserted between dictations.
+- `--version` prints "audio.cpp live-dictate-win" instead of the engine's version or commit.
 
 ## License
 
