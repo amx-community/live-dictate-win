@@ -10,6 +10,9 @@
 #include <cstring>
 #include <vector>
 
+// LLVM's libomp, linked through ggml (omp.h is not on the app's include path).
+extern "C" void omp_set_num_threads(int);
+
 namespace ldw {
 
 namespace {
@@ -76,10 +79,19 @@ bool load_model(const std::wstring & path, const char * family, audiocpp_registr
     return true;
 }
 
+// The OpenMP pool size for the calling thread. ggml's own parallel regions take the session's thread count, but other
+// `omp parallel` regions in the engine take the OpenMP default (all logical CPUs): with only backend.threads set, a
+// 4-thread run still kept 16 OpenMP threads, the spare ones spinning. omp_set_num_threads() sets the calling
+// thread's default, so it is called on every thread that runs the engine, right before it does.
+void limit_openmp(int threads) {
+    if (threads > 0) omp_set_num_threads(threads);
+}
+
 // Creates the session with `opt.impl`; "auto" tries optimized_v1 (runtime-detected AVX2/AVX-512/AMX kernels) and falls
 // back to the default implementation when this CPU or build has none.
 bool create_session(audiocpp_model * model, const char * task, const EngineOptions & opt, audiocpp_options * options,
                     int threads, audiocpp_session *& session, std::string & impl, std::string & error) {
+    limit_openmp(threads);
     audiocpp_backend_config cfg{"cpu", 0, threads};
     std::string want = opt.impl.empty() ? "auto" : opt.impl;
     if (want == "auto" || want == "optimized_v1") {
@@ -243,6 +255,7 @@ bool Asr::transcribe(const std::vector<float> & samples, const AsrRequest & r, T
         return false;
     }
     Result res;
+    limit_openmp(threads);
     const double t0 = now_seconds();
     s = audiocpp_session_run(session_, req.h, &res.h);
     last_run_seconds = out.run_seconds = now_seconds() - t0;
@@ -285,6 +298,7 @@ std::unique_ptr<Diarizer> Diarizer::load(const std::wstring & model_path, const 
     }
     audiocpp_backend_config cfg{"cpu", 0, d->threads};
     Options options;
+    limit_openmp(d->threads);
     audiocpp_status s = audiocpp_session_create(d->model_, "diar", "streaming", &cfg, options.h, &d->session_);
     if (s != AUDIOCPP_OK) {
         error = status_text("session_create (diar)", s);
@@ -308,6 +322,7 @@ Diarizer::~Diarizer() {
 bool Diarizer::diarize(const std::vector<float> & samples, std::vector<SpeakerTurnRaw> & turns,
                        const std::function<bool(size_t, size_t)> & progress, std::string & error) {
     turns.clear();
+    limit_openmp(threads);
     const double t0 = now_seconds();
     audiocpp_status s = audiocpp_stream_start(session_, nullptr);
     if (s != AUDIOCPP_OK) {
@@ -401,6 +416,7 @@ bool Tts::synthesize(const std::string & text, const std::string & voice, std::v
         return false;
     }
     Result res;
+    limit_openmp(threads);
     s = audiocpp_session_run(session_, req.h, &res.h);
     if (s == AUDIOCPP_ERR_INVALID_ARGUMENT) {
         refused = true;
