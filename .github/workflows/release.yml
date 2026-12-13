@@ -2,11 +2,19 @@ name: release
 
 # Builds the portable x64 zip the same way as scripts\build.bat on a developer machine: clang-cl from the official
 # LLVM release (pinned version and SHA-256), audio.cpp at a pinned commit, AVX2 baseline with run-time ISA selection
-# (never -march=native: the runner's CPU is not the user's). On a v* tag the zip and its SHA-256 go to a Release.
+# (never -march=native: the runner's CPU is not the user's). Every build change on main is built and checked; on a
+# v* tag the zip and its SHA-256 also go to a Release.
 
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths:
+      - ".github/workflows/release.yml"
+      - "CMakeLists.txt"
+      - "res/**"
+      - "scripts/*.bat"
+      - "src/**"
   workflow_dispatch:
 
 permissions:
