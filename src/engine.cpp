@@ -298,6 +298,13 @@ std::unique_ptr<Diarizer> Diarizer::load(const std::wstring & model_path, const 
     }
     audiocpp_backend_config cfg{"cpu", 0, d->threads};
     Options options;
+    // The family's three ggml contexts (tensor and graph metadata only; weights and activations live in backend
+    // buffers) default to 1 GiB each. The C runtime's aligned malloc commits all of it on Windows: 3 GiB of commit
+    // against RAM + page file, while Linux and macOS only reserve the pages nobody touches. At this engine pin the
+    // weights take 0.12 MiB of theirs, the pre-encode graph 40.3 MiB (sized for 1M nodes), the encoder graph 1.9 MiB,
+    // whatever the length of the file. A context that is too small aborts the engine: re-check on audio.cpp updates.
+    audiocpp_options_set(options.h, "nemotron_3_diar.graph_arena_mb", "64");
+    audiocpp_options_set(options.h, "nemotron_3_diar.weight_context_mb", "16");
     limit_openmp(d->threads);
     audiocpp_status s = audiocpp_session_create(d->model_, "diar", "streaming", &cfg, options.h, &d->session_);
     if (s != AUDIOCPP_OK) {

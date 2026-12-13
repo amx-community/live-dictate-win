@@ -96,7 +96,8 @@ struct SpeakerTurnRaw {
 
 // Nemotron 3 Diarization (family nemotron_3_diar, task diar): who spoke when, up to 8 voices, any language. The file
 // goes through a streaming session in the model's own chunks (27.2 s): the turns are those of one offline run, and the
-// memory stays flat with the length of the file (one offline run pre-encodes the whole file at once).
+// memory stays flat with the length of the file (one offline run pre-encodes the whole file at once). The session's
+// ggml contexts are sized to what the model needs instead of the engine's 1 GiB each (see Diarizer::load).
 class Diarizer {
 public:
     static std::unique_ptr<Diarizer> load(const std::wstring & model_path, const EngineOptions & opt, std::string & error);

@@ -159,7 +159,7 @@ live-dictate-win.exe --help | --version
   `--speakers`: `[mm:ss] A: text` replicas; `--plain`: the text only; `--words`: word times and confidences;
   `--turns` with `--speakers`: the diarizer's raw turns, start and end sample at 16 kHz, voice, confidence)
   and the timings on stderr:
-  `audio 600.00 s (16000 Hz, 1 ch) | decode 0.043 s | load 0.195 s | recognize 4.33 s (x139 real time) | speakers 8.858 s, 6 voices | GigaAM-v4, e2e, 16 threads | peak memory 0.77 GB (commit 3.45 GB)`.
+  `audio 600.00 s (16000 Hz, 1 ch) | decode 0.034 s | load 0.191 s | recognize 6.536 s (x92 real time) | speakers 12.244 s, 6 voices | GigaAM-v4, e2e, 16 threads | peak memory 0.77 GB (commit 0.50 GB)`.
   The model, speech language, output and replacements default to the app's settings. `-o FILE` writes UTF-8
   through a temporary file. `--repeat N` recognizes N times in one process and prints each time.
 - `say` writes the WAV and prints the sentence count, speech length, synthesis time and its real-time factor.
@@ -257,14 +257,27 @@ Later, with the host busier:
 | GigaAM-v4 | | 6.48 s (x93) | 0.77 GB |
 | GigaAM Multilingual-v2, `--language ru` | 1.57 s (x38) | 22.7 s (x26) | 2.01 GB |
 | GigaAM-v4 `--threads 4` | | 11.6 s | 0.76 GB |
-| GigaAM-v4 `--threads 4 --speakers` | | 14.9 s + speakers 32.9 s | 0.76 GB (commit 3.44 GB) |
+| GigaAM-v4 `--threads 4 --speakers` | | 14.9 s + speakers 32.9 s | 0.76 GB (commit 3.44 GB, before the fix below) |
 
-- Speakers costs about twice the recognition time. The diarizer reserves about 3 GB of commit (its compute graph's
-  buffer) for the whole run whatever the file's length; the resident memory stays under 1 GB. Windows needs that
-  much free commit (RAM + page file) for Speakers.
-- In the app (Transcribe a File, the same file, Speakers on, GigaAM-v4 already loaded for dictation): "10:00 of
-  audio recognized in 5.0 s · 6 voices in 10.3 s"; peak working set 1.04 GB, private bytes 3.5 GB during the run
-  and back to 0.3 GB after it.
+- Speakers costs about twice the recognition time.
+- The 3.45 GB of commit in the tables above came from the diarizer's engine defaults, not from its work: audio.cpp
+  gives each of the model's three ggml contexts (tensor and graph metadata; weights and activations have their own
+  buffers) 1 GiB, and on Windows the C runtime's aligned malloc commits it all, where Linux and macOS only reserve
+  the pages nobody touches. Those contexts hold 0.12, 1.9 and 40.3 MiB whatever the file's length. The app now
+  sizes them (`nemotron_3_diar.weight_context_mb` 16, `graph_arena_mb` 64). Same runs after that, 16 threads,
+  three interleaved rounds each, a busier host:
+
+  | `asr --speakers` | Speakers before / after | Peak working set | Peak commit before / after |
+  |---|---:|---:|---:|
+  | 10-minute file | 12.0-12.3 s / 12.2-12.4 s (one noisy 15.5 s) | 0.77 GB | 3.45 / 0.50 GB |
+  | two-voice dialogue, 31 s | 1.09-1.16 s / 1.14-1.57 s | 0.61 GB | 3.39 / 0.34 GB |
+
+  The output, raw turns included (`--turns`: start, end, voice, confidence to six digits), is byte-identical before
+  and after; 0.50 GB is the recognition's own peak, the diarizer now stays under it.
+- In the app (Transcribe a File, the same file, Speakers on, GigaAM-v4 already loaded for dictation), measured
+  before that change: "10:00 of audio recognized in 5.0 s · 6 voices in 10.3 s"; peak working set 1.04 GB,
+  private bytes 3.5 GB during the run and back to 0.3 GB after it. The app loads the diarizer through the same code
+  as the command line.
 - A two-voice dialogue (two TTS voices taking six turns, 31 s): the replicas alternate A/B exactly at every turn.
 - `--threads 4`: CPU time / wall time 3.9 (the OpenMP pool limited), 16 threads: 14. The text is byte-identical
   for 4 and 16 threads.
@@ -306,8 +319,6 @@ Icons: `python3 scripts/make-icons.py` draws `res/*.ico` (standard library only)
 
 - No streaming and no live text: the text appears after the dictation key is released. No phrase fixes, no
   meetings mode, no LLM post-processing (all in the macOS app).
-- The diarizer reserves about 3 GB of commit for its compute graph (see "Measured"): on a machine with little RAM
-  and a small page file, Speakers may fail while plain transcription works.
 - Long files are recognized in chunks of up to about 30 s cut at pauses; a sentence cut mid-way may get a capital
   letter or a full stop at the joint.
 - Tested in a Windows 11 VM through RDP (redirected microphone, keyboard-only driving): dictation into Notepad and
