@@ -1,0 +1,21 @@
+Live Dictate for Windows - third-party notices
+
+The code of live-dictate-win is MIT (LICENSE.txt). The exe links, statically:
+
+- audio.cpp (https://github.com/amx-community/audio.cpp, fork of https://github.com/0xShug0/audio.cpp):
+  Apache License 2.0. With its bundled dependencies, each under its own license:
+  ggml (MIT), sentencepiece (Apache-2.0), cJSON (MIT), libyaml (MIT), utf8proc (MIT), lz4 (BSD-2-Clause),
+  llama_tokenizer (MIT, from llama.cpp). The license texts are in the audio.cpp source tree.
+
+Shipped next to the exe:
+
+- libomp.dll: the LLVM OpenMP runtime, Apache License 2.0 with LLVM Exceptions (https://llvm.org/LICENSE.txt).
+
+Downloaded on first use (not bundled):
+
+- GigaAM-v4 weights: MIT, by Sber (https://huggingface.co/ai-sage/GigaAM-v4); GGUF conversion
+  https://huggingface.co/amx-community/GigaAM-v4-GGUF (MIT).
+- GigaEdge TTS: MIT, by Sber (https://huggingface.co/ai-sage/GigaEdge-Models, tts/model); GGUF conversion
+  https://huggingface.co/amx-community/GigaEdge-TTS-GGUF (MIT).
+- The GigaEdge text dictionaries tts/model/text/ru/yo.dict and morph.dict: CC BY-SA 4.0, downloaded unchanged
+  from https://huggingface.co/ai-sage/GigaEdge-Models (authors and changes in tts/model/NOTICE there).

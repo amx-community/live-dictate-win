@@ -1,0 +1,35 @@
+#include <windows.h>
+#include "../src/resource.h"
+
+IDI_APP ICON "app.ico"
+IDI_IDLE ICON "idle.ico"
+IDI_RECORDING ICON "recording.ico"
+IDI_BUSY ICON "busy.ico"
+
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION LDW_VERSION_RC
+ PRODUCTVERSION LDW_VERSION_RC
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "amx-community"
+      VALUE "FileDescription", "Live Dictate for Windows"
+      VALUE "FileVersion", LDW_VERSION
+      VALUE "InternalName", "live-dictate-win"
+      VALUE "LegalCopyright", "MIT License"
+      VALUE "OriginalFilename", "live-dictate-win.exe"
+      VALUE "ProductName", "Live Dictate for Windows"
+      VALUE "ProductVersion", LDW_VERSION
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
